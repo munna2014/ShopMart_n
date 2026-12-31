@@ -29,7 +29,7 @@ RUN cp .env.production .env
 RUN composer install --no-dev --optimize-autoloader --no-scripts
 
 # Run artisan optimize manually
-RUN php artisan config:cache && php artisan route:cache
+RUN php artisan config:clear && php artisan config:cache && php artisan route:cache
 
 # Expose port
 EXPOSE 8000

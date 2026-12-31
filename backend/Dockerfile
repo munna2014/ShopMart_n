@@ -17,6 +17,12 @@ COPY . .
 # Install PHP dependencies
 RUN composer install --no-dev --optimize-autoloader
 
+# Fix permissions
+RUN mkdir -p /app/bootstrap/cache /app/storage/logs /app/storage/framework/cache \
+    /app/storage/framework/sessions /app/storage/framework/views \
+    && chmod -R 775 /app/bootstrap/cache /app/storage \
+    && chown -R www-data:www-data /app/bootstrap/cache /app/storage
+
 # Copy production env
 RUN cp .env.production .env
 

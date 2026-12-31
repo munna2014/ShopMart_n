@@ -4,11 +4,26 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use Cloudinary\Cloudinary;
+use Cloudinary\Configuration\Configuration;
 
 class ProfileController extends Controller
 {
+    private function getCloudinary(): Cloudinary
+    {
+        return new Cloudinary(
+            Configuration::instance([
+                'cloud' => [
+                    'cloud_name' => env('CLOUDINARY_CLOUD_NAME'),
+                    'api_key'    => env('CLOUDINARY_API_KEY'),
+                    'api_secret' => env('CLOUDINARY_API_SECRET'),
+                ],
+                'url' => ['secure' => true],
+            ])
+        );
+    }
+
     /**
      * Update user profile
      */
@@ -18,78 +33,97 @@ class ProfileController extends Controller
             $user = $request->user();
 
             $validatedData = $request->validate([
-                'full_name' => 'sometimes|required|string|max:255',
-                'phone' => 'sometimes|nullable|string|max:20',
+                'full_name'     => 'sometimes|required|string|max:255',
+                'phone'         => 'sometimes|nullable|string|max:20',
                 'date_of_birth' => 'sometimes|nullable|date|before:today',
             ]);
 
             $user->update($validatedData);
 
             return response()->json([
-                'status' => 'success',
-                'data' => $user,
-                'message' => 'Profile updated successfully'
+                'status'  => 'success',
+                'data'    => $user,
+                'message' => 'Profile updated successfully',
             ]);
         } catch (ValidationException $e) {
             return response()->json([
-                'status' => 'error',
+                'status'  => 'error',
                 'message' => 'Validation failed',
-                'errors' => $e->errors()
+                'errors'  => $e->errors(),
             ], 422);
         } catch (\Exception $e) {
             return response()->json([
-                'status' => 'error',
+                'status'  => 'error',
                 'message' => 'Failed to update profile',
-                'error' => $e->getMessage()
+                'error'   => $e->getMessage(),
             ], 500);
         }
     }
 
     /**
-     * Upload profile avatar
+     * Upload profile avatar via Cloudinary
      */
     public function uploadAvatar(Request $request): JsonResponse
     {
         try {
             $request->validate([
-                'avatar' => 'required|image|mimes:jpeg,png,jpg,gif,webp|max:10240', // 10MB max
+                'avatar' => 'required|image|mimes:jpeg,png,jpg,gif,webp',
             ]);
 
             $user = $request->user();
 
-            // Delete old avatar if exists
-            if ($user->avatar && Storage::disk('public')->exists($user->avatar)) {
-                Storage::disk('public')->delete($user->avatar);
+            $cloudinary = $this->getCloudinary();
+
+            // Delete old avatar from Cloudinary if it has a public_id stored
+            if ($user->avatar_public_id) {
+                try {
+                    $cloudinary->uploadApi()->destroy($user->avatar_public_id);
+                } catch (\Exception $e) {
+                    // ignore delete error
+                }
             }
 
-            // Store new avatar
-            $avatarPath = $request->file('avatar')->store('avatars', 'public');
+            // Upload new avatar
+            $result = $cloudinary->uploadApi()->upload(
+                $request->file('avatar')->getRealPath(),
+                [
+                    'folder'         => 'shopmart/avatars',
+                    'public_id'      => 'user_' . $user->id,
+                    'overwrite'      => true,
+                    'resource_type'  => 'image',
+                    'transformation' => [
+                        ['width' => 400, 'height' => 400, 'crop' => 'fill', 'gravity' => 'face'],
+                    ],
+                ]
+            );
 
-            // Update user avatar
-            $user->update(['avatar' => $avatarPath]);
+            $avatarUrl      = $result['secure_url'];
+            $avatarPublicId = $result['public_id'];
 
-            // Generate full URL
-            $avatarUrl = url('storage/' . $avatarPath);
+            $user->update([
+                'avatar'           => $avatarUrl,
+                'avatar_public_id' => $avatarPublicId,
+            ]);
 
             return response()->json([
-                'status' => 'success',
-                'data' => [
-                    'avatar' => $avatarPath,
-                    'avatar_url' => $avatarUrl
+                'status'  => 'success',
+                'data'    => [
+                    'avatar_url' => $avatarUrl,
+                    'avatar'     => $avatarUrl,
                 ],
-                'message' => 'Avatar uploaded successfully'
+                'message' => 'Avatar uploaded successfully',
             ]);
         } catch (ValidationException $e) {
             return response()->json([
-                'status' => 'error',
+                'status'  => 'error',
                 'message' => 'Validation failed',
-                'errors' => $e->errors()
+                'errors'  => $e->errors(),
             ], 422);
         } catch (\Exception $e) {
             return response()->json([
-                'status' => 'error',
+                'status'  => 'error',
                 'message' => 'Failed to upload avatar',
-                'error' => $e->getMessage()
+                'error'   => $e->getMessage(),
             ], 500);
         }
     }
@@ -102,23 +136,25 @@ class ProfileController extends Controller
         try {
             $user = $request->user();
 
-            // Delete avatar file if exists
-            if ($user->avatar && Storage::disk('public')->exists($user->avatar)) {
-                Storage::disk('public')->delete($user->avatar);
+            if ($user->avatar_public_id) {
+                try {
+                    $this->getCloudinary()->uploadApi()->destroy($user->avatar_public_id);
+                } catch (\Exception $e) {
+                    // ignore
+                }
             }
 
-            // Remove avatar from user
-            $user->update(['avatar' => null]);
+            $user->update(['avatar' => null, 'avatar_public_id' => null]);
 
             return response()->json([
-                'status' => 'success',
-                'message' => 'Avatar deleted successfully'
+                'status'  => 'success',
+                'message' => 'Avatar deleted successfully',
             ]);
         } catch (\Exception $e) {
             return response()->json([
-                'status' => 'error',
+                'status'  => 'error',
                 'message' => 'Failed to delete avatar',
-                'error' => $e->getMessage()
+                'error'   => $e->getMessage(),
             ], 500);
         }
     }
@@ -132,24 +168,20 @@ class ProfileController extends Controller
             $user = $request->user();
 
             $validatedData = $request->validate([
-                'current_password' => 'required|string',
-                'new_password' => 'required|string|min:8',
+                'current_password'          => 'required|string',
+                'new_password'              => 'required|string|min:8',
                 'new_password_confirmation' => 'required|string|same:new_password',
             ]);
 
-            // Verify current password
             if (!password_verify($validatedData['current_password'], $user->password_hash)) {
                 return response()->json([
-                    'status' => 'error',
+                    'status'  => 'error',
                     'message' => 'Current password is incorrect',
-                    'errors' => ['current_password' => ['Current password is incorrect']]
+                    'errors'  => ['current_password' => ['Current password is incorrect']],
                 ], 422);
             }
 
-            // Update password and revoke all other active tokens
-            $user->update([
-                'password_hash' => bcrypt($validatedData['new_password'])
-            ]);
+            $user->update(['password_hash' => bcrypt($validatedData['new_password'])]);
 
             $currentTokenId = $user->currentAccessToken()?->id;
             if ($currentTokenId) {
@@ -159,20 +191,20 @@ class ProfileController extends Controller
             }
 
             return response()->json([
-                'status' => 'success',
-                'message' => 'Password updated successfully'
+                'status'  => 'success',
+                'message' => 'Password updated successfully',
             ]);
         } catch (ValidationException $e) {
             return response()->json([
-                'status' => 'error',
+                'status'  => 'error',
                 'message' => 'Validation failed',
-                'errors' => $e->errors()
+                'errors'  => $e->errors(),
             ], 422);
         } catch (\Exception $e) {
             return response()->json([
-                'status' => 'error',
+                'status'  => 'error',
                 'message' => 'Failed to update password',
-                'error' => $e->getMessage()
+                'error'   => $e->getMessage(),
             ], 500);
         }
     }

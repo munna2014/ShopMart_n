@@ -6,21 +6,17 @@ use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Validation\ValidationException;
 use Cloudinary\Cloudinary;
-use Cloudinary\Configuration\Configuration;
 
 class ProfileController extends Controller
 {
     private function getCloudinary(): Cloudinary
     {
+        $cloudName = env('CLOUDINARY_CLOUD_NAME', 'rl0y5dgj');
+        $apiKey    = env('CLOUDINARY_API_KEY', '737261186926784');
+        $apiSecret = env('CLOUDINARY_API_SECRET', 'eQS2RjfEfeQvcE8w7G8pWlbR04w');
+
         return new Cloudinary(
-            Configuration::instance([
-                'cloud' => [
-                    'cloud_name' => env('CLOUDINARY_CLOUD_NAME'),
-                    'api_key'    => env('CLOUDINARY_API_KEY'),
-                    'api_secret' => env('CLOUDINARY_API_SECRET'),
-                ],
-                'url' => ['secure' => true],
-            ])
+            "cloudinary://{$apiKey}:{$apiSecret}@{$cloudName}"
         );
     }
 

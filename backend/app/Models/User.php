@@ -209,9 +209,14 @@ class User extends Authenticatable
      */
     public function getAvatarUrlAttribute(): ?string
     {
-        if ($this->avatar) {
-            return url('storage/' . $this->avatar);
+        if (!$this->avatar) {
+            return null;
         }
-        return null;
+        // Cloudinary URL — already a full https URL
+        if (str_starts_with($this->avatar, 'http')) {
+            return $this->avatar;
+        }
+        // Legacy local storage path
+        return url('storage/' . $this->avatar);
     }
 }

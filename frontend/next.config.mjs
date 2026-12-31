@@ -7,6 +7,10 @@ const nextConfig = {
         protocol: 'https',
         hostname: 'shopmart-backend-dpkg.onrender.com',
       },
+      {
+        protocol: 'https',
+        hostname: 'res.cloudinary.com',
+      },
     ],
   },
 };

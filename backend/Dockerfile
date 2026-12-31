@@ -1,6 +1,6 @@
 FROM php:8.2-cli
 
-# Install dependencies
+# Install system dependencies
 RUN apt-get update && apt-get install -y \
     git curl zip unzip libpng-dev libonig-dev libxml2-dev libzip-dev \
     && docker-php-ext-install pdo pdo_mysql mbstring zip exif pcntl bcmath \
@@ -14,23 +14,25 @@ WORKDIR /app
 # Copy files
 COPY . .
 
-# Install PHP dependencies
-RUN composer install --no-dev --optimize-autoloader
+# Create required directories and fix permissions BEFORE composer install
+RUN mkdir -p /app/bootstrap/cache \
+    /app/storage/logs \
+    /app/storage/framework/cache \
+    /app/storage/framework/sessions \
+    /app/storage/framework/views \
+    && chmod -R 777 /app/bootstrap/cache /app/storage
 
-# Fix permissions
-RUN mkdir -p /app/bootstrap/cache /app/storage/logs /app/storage/framework/cache \
-    /app/storage/framework/sessions /app/storage/framework/views \
-    && chmod -R 775 /app/bootstrap/cache /app/storage \
-    && chown -R www-data:www-data /app/bootstrap/cache /app/storage
-
-# Copy production env
+# Copy production env before composer so artisan commands work
 RUN cp .env.production .env
 
-# Cache config
+# Install PHP dependencies
+RUN composer install --no-dev --optimize-autoloader --no-scripts
+
+# Run artisan optimize manually
 RUN php artisan config:cache && php artisan route:cache
 
 # Expose port
 EXPOSE 8000
 
-# Start
+# Start: migrate then serve
 CMD php artisan migrate --force && php artisan serve --host=0.0.0.0 --port=${PORT:-8000}

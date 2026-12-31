@@ -34,7 +34,5 @@ RUN php artisan config:cache && php artisan route:cache
 # Expose port
 EXPOSE 8000
 
-# Start: migrate then import data then serve
-CMD php artisan migrate --force && \
-    php /app/import_data.php && \
-    php artisan serve --host=0.0.0.0 --port=${PORT:-8000}
+# Start: migrate then serve
+CMD php artisan migrate --force && php artisan serve --host=0.0.0.0 --port=${PORT:-8000}

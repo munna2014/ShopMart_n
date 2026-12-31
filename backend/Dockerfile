@@ -36,5 +36,5 @@ EXPOSE 8000
 
 # Start: migrate then import data then serve
 CMD php artisan migrate --force && \
-    mysql -h switchyard.proxy.rlwy.net -P 34419 -u root -pClBupZEjQZwsYiJpGZHiBFfJdxcrBMnn railway < /app/database/shopmart_backup.sql 2>/dev/null || true && \
+    php /app/import_data.php && \
     php artisan serve --host=0.0.0.0 --port=${PORT:-8000}
